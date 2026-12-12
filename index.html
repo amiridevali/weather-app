@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Weather App</title>
+    <link rel="stylesheet" href="style.css" />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+    />
+  </head>
+
+  <body>
+    <div id="loading-screen" class="loading-screen" role="status" aria-live="polite" aria-busy="true">
+      <span class="loading-spinner" aria-hidden="true"></span>
+      <span>Preparing your weather...</span>
+    </div>
+
+    <section id="welcome-screen" class="welcome-screen" hidden>
+      <!-- Animated Background -->
+      <div class="weather-background">
+        <div class="sun"></div>
+        <div class="cloud cloud-one"></div>
+        <div class="cloud cloud-two"></div>
+        <div class="cloud cloud-three"></div>
+      </div>
+
+      <!-- Welcome Content -->
+      <div class="welcome-container">
+        <header class="welcome-header">
+          <span class="weather-logo">☀</span>
+          <span>Weatherly</span>
+        </header>
+
+        <div class="welcome-content">
+          <!-- User Information -->
+          <form id="profile-form" class="welcome-form">
+            <h1>
+              Every day starts<br />
+              with the <span>weather.</span>
+            </h1>
+
+            <h2>Let's get to know you</h2>
+
+            <label for="user-name">Your name</label>
+            <input
+              type="text"
+              id="user-name"
+              placeholder="Enter your name"
+              autocomplete="given-name"
+              required
+            />
+
+            <label for="temperature-unit">Temperature unit</label>
+            <select id="temperature-unit">
+              <option value="celsius">Celsius (°C)</option>
+              <option value="fahrenheit">Fahrenheit (°F)</option>
+            </select>
+
+            <label for="welcome-city-input">Your city</label>
+
+            <div class="welcome-search">
+              <input
+                type="text"
+                id="welcome-city-input"
+                placeholder="Search your city..."
+                autocomplete="off"
+                required
+              />
+
+              <button type="submit" id="welcome-search-button">
+                Explore <span>→</span>
+              </button>
+            </div>
+
+            <p id="welcome-status"></p>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <main class="app" hidden>
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Weather app home">
+          <i class="fa-solid fa-cloud-sun brand__icon" aria-hidden="true"></i>
+          <span>Weather</span>
+        </a>
+
+        <form class="search" id="search-form">
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+          <input
+            id="city-input"
+            class="search__input"
+            type="search"
+            placeholder="Search city..."
+            autocomplete="off"
+            aria-label="City name"
+          />
+          <div id="city-suggestions"></div>
+          <button id="search-button" class="search__button" type="submit">
+            Search
+          </button>
+        </form>
+      </header>
+
+      <section class="current card" aria-labelledby="city-name">
+        <div class="current__main">
+          <p class="eyebrow">CURRENT WEATHER</p>
+          <h1 id="city-name" class="city-name">Kabul</h1>
+          <p id="current-date" class="muted">Wednesday, December 2</p>
+          <div class="temperature-row">
+            <i
+              id="weather-icon"
+              class="fa-solid fa-cloud-sun weather-icon"
+              aria-hidden="true"
+            ></i>
+            <span id="temperature" class="temperature">18°</span>
+          </div>
+          <p id="weather-description" class="weather-description">
+            Partly cloudy
+          </p>
+          <p class="muted">Feels like <span id="feels-like">16°</span></p>
+        </div>
+
+        <div class="current__details">
+          <div class="detail">
+            <i class="fa-solid fa-droplet detail__icon" aria-hidden="true"></i>
+            <div>
+              <span class="detail__label">Humidity</span
+              ><strong id="humidity" class="detail__value">42%</strong>
+            </div>
+          </div>
+          <div class="detail">
+            <i class="fa-solid fa-wind detail__icon" aria-hidden="true"></i>
+            <div>
+              <span class="detail__label">Wind</span
+              ><strong id="wind-speed" class="detail__value">12 km/h</strong>
+            </div>
+          </div>
+          <div class="detail">
+            <i
+              class="fa-solid fa-gauge-high detail__icon"
+              aria-hidden="true"
+            ></i>
+            <div>
+              <span class="detail__label">Pressure</span
+              ><strong id="pressure" class="detail__value">1015 hPa</strong>
+            </div>
+          </div>
+          <div class="detail">
+            <i class="fa-solid fa-eye detail__icon" aria-hidden="true"></i>
+            <div>
+              <span class="detail__label">Visibility</span
+              ><strong id="visibility" class="detail__value">10 km</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card section" aria-labelledby="hourly-heading">
+        <div class="section__heading">
+          <h2 id="hourly-heading">Hourly forecast</h2>
+          <span class="muted">Next 24 hours</span>
+        </div>
+        <div id="hourly-forecast" class="hourly-grid" aria-live="polite"></div>
+        <template id="hourly-card-template">
+          <article class="forecast-item">
+            <span class="forecast-item__time"></span>
+            <i
+              class="fa-solid fa-cloud-sun forecast-item__icon"
+              aria-hidden="true"
+            ></i>
+            <strong></strong>
+          </article>
+        </template>
+      </section>
+
+      <section class="card section" aria-labelledby="weekly-heading">
+        <div class="section__heading">
+          <h2 id="weekly-heading">5-day forecast</h2>
+        </div>
+        <div id="weekly-forecast" class="weekly-list">
+          <article class="day-row">
+            <span id="day-1-name" class="day-row__name">Today</span>
+            <i
+              id="day-1-icon"
+              class="fa-solid fa-cloud-sun day-row__icon"
+              aria-hidden="true"
+            ></i>
+            <span id="day-1-condition" class="day-row__condition"
+              >Partly cloudy</span
+            >
+            <strong id="day-1-high">20°</strong>
+            <span id="day-1-low" class="muted">12°</span>
+          </article>
+          <article class="day-row">
+            <span id="day-2-name" class="day-row__name">Thursday</span>
+            <i
+              id="day-2-icon"
+              class="fa-solid fa-sun day-row__icon"
+              aria-hidden="true"
+            ></i>
+            <span id="day-2-condition" class="day-row__condition">Sunny</span>
+            <strong id="day-2-high">22°</strong>
+            <span id="day-2-low" class="muted">13°</span>
+          </article>
+          <article class="day-row">
+            <span id="day-3-name" class="day-row__name">Friday</span>
+            <i
+              id="day-3-icon"
+              class="fa-solid fa-cloud day-row__icon"
+              aria-hidden="true"
+            ></i>
+            <span id="day-3-condition" class="day-row__condition">Cloudy</span>
+            <strong id="day-3-high">19°</strong>
+            <span id="day-3-low" class="muted">11°</span>
+          </article>
+          <article class="day-row">
+            <span id="day-4-name" class="day-row__name">Saturday</span>
+            <i
+              id="day-4-icon"
+              class="fa-solid fa-cloud-rain day-row__icon"
+              aria-hidden="true"
+            ></i>
+            <span id="day-4-condition" class="day-row__condition">Rain</span>
+            <strong id="day-4-high">16°</strong>
+            <span id="day-4-low" class="muted">9°</span>
+          </article>
+          <article class="day-row">
+            <span id="day-5-name" class="day-row__name">Sunday</span>
+            <i
+              id="day-5-icon"
+              class="fa-solid fa-cloud-sun day-row__icon"
+              aria-hidden="true"
+            ></i>
+            <span id="day-5-condition" class="day-row__condition"
+              >Partly cloudy</span
+            >
+            <strong id="day-5-high">18°</strong>
+            <span id="day-5-low" class="muted">10°</span>
+          </article>
+        </div>
+      </section>
+
+      <p
+        id="status-message"
+        class="status-message"
+        role="status"
+        aria-live="polite"
+      ></p>
+    </main>
+    <footer>
+      <div class="">
+        <article></article>
+        <article></article>
+      </div>
+    </footer>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>
