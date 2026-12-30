@@ -1,13 +1,23 @@
-const CACHE_TTL = 5 * 60 * 1000;
-const memoryCache = new Map();
+const CACHE_TIME = 5 * 60 * 1000;
+const cache = new Map();
 
+// Send a request with timeout and optional cancellation.
 async function fetchJSON(url, signal) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 12000);
-  const abortRequest = () => controller.abort();
+  if (signal?.aborted) {
+    throw new DOMException("Request cancelled.", "AbortError");
+  }
 
-  if (signal?.aborted) controller.abort();
-  else signal?.addEventListener("abort", abortRequest, { once: true });
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 12000);
+
+  const cancelRequest = () => controller.abort();
+
+  signal?.addEventListener("abort", cancelRequest, { once: true });
 
   try {
     const response = await fetch(url, {
@@ -16,65 +26,96 @@ async function fetchJSON(url, signal) {
     });
 
     if (!response.ok) {
-      throw new Error(`Request failed (${response.status}). Please try again.`);
+      throw new Error(`Request failed (${response.status}).`);
     }
 
     return await response.json();
   } catch (error) {
     if (error.name === "AbortError") {
       if (signal?.aborted) throw error;
-      throw new Error(
-        "The request took too long. Check your internet and try again.",
-      );
+
+      if (timedOut) {
+        throw new Error("Request timed out. Check your internet connection.");
+      }
     }
+
     if (error instanceof TypeError) {
-      throw new Error("Unable to reach the weather service. Check your internet and try again.");
+      throw new Error("Unable to connect to the weather service.");
     }
+
     if (error instanceof SyntaxError) {
-      throw new Error("The weather service returned invalid data. Please try again.");
+      throw new Error("The weather service returned invalid data.");
     }
+
     throw error;
   } finally {
-    clearTimeout(timeoutId);
-    signal?.removeEventListener("abort", abortRequest);
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", cancelRequest);
   }
 }
 
-function getCached(key) {
-  const cached = memoryCache.get(key);
-  if (cached && Date.now() - cached.savedAt < CACHE_TTL) return cached.data;
+// Check whether a city has valid coordinates.
+function isValidCity(city) {
+  return Boolean(
+    city &&
+    typeof city.name === "string" &&
+    city.name.trim() &&
+    Number.isFinite(city.latitude) &&
+    city.latitude >= -90 &&
+    city.latitude <= 90 &&
+    Number.isFinite(city.longitude) &&
+    city.longitude >= -180 &&
+    city.longitude <= 180,
+  );
+}
+
+// Read cached data from memory or localStorage.
+function getCache(key) {
+  const saved = cache.get(key);
+
+  if (saved && Date.now() - saved.time < CACHE_TIME) {
+    return saved.data;
+  }
 
   try {
     const stored = JSON.parse(localStorage.getItem(key));
-    if (
-      stored &&
-      Number.isFinite(stored.savedAt) &&
-      stored.data &&
-      Date.now() - stored.savedAt < CACHE_TTL
-    ) {
-      memoryCache.set(key, stored);
+
+    if (stored && Date.now() - stored.time < CACHE_TIME && stored.data) {
+      cache.set(key, stored);
       return stored.data;
     }
   } catch {
-    // Ignore invalid or unavailable local cache.
+    // Continue without localStorage.
   }
 
   return null;
 }
 
-function saveCache(key, data) {
-  const cached = { data, savedAt: Date.now() };
-  memoryCache.set(key, cached);
+// Save data in memory and localStorage.
+function setCache(key, data) {
+  const saved = {
+    data,
+    time: Date.now(),
+  };
+
+  cache.set(key, saved);
 
   try {
-    localStorage.setItem(key, JSON.stringify(cached));
+    localStorage.setItem(key, JSON.stringify(saved));
   } catch {
-    // The app still works when browser storage is unavailable.
+    // Memory cache is still available.
   }
 }
 
-function isCompleteWeatherData(data) {
-  const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
+// Validate the weather response before using it.
+function isValidWeather(data) {
+  const isNumber = (value) =>
+    typeof value === "number" && Number.isFinite(value);
+
+  if (!data?.current || !data?.hourly || !data?.daily) {
+    return false;
+  }
+
   const currentFields = [
     "temperature_2m",
     "relative_humidity_2m",
@@ -83,119 +124,148 @@ function isCompleteWeatherData(data) {
     "wind_speed_10m",
     "surface_pressure",
   ];
-  const hourlyFields = ["time", "temperature_2m", "weather_code", "visibility"];
-  const dailyFields = [
-    "time",
-    "temperature_2m_max",
-    "temperature_2m_min",
-    "weather_code",
+
+  if (
+    typeof data.current.time !== "string" ||
+    !currentFields.every((field) => isNumber(data.current[field]))
+  ) {
+    return false;
+  }
+
+  const hourly = data.hourly;
+  const hourlyFields = [
+    hourly.time,
+    hourly.temperature_2m,
+    hourly.weather_code,
+    hourly.visibility,
   ];
 
-  const hasValidData = Boolean(
-    data &&
-      data.current &&
-      typeof data.current.time === "string" &&
-      currentFields.every((field) => isNumber(data.current[field])) &&
-      data.hourly &&
-      hourlyFields.every((field) => Array.isArray(data.hourly[field])) &&
-      data.hourly.time.every((time) => typeof time === "string") &&
-      data.hourly.temperature_2m.every(isNumber) &&
-      data.hourly.weather_code.every(isNumber) &&
-      data.hourly.visibility.every(
-        (visibility) => visibility === null || isNumber(visibility),
-      ) &&
-      data.daily &&
-      dailyFields.every((field) => Array.isArray(data.daily[field])) &&
-      data.daily.time.length >= 5 &&
-      data.daily.temperature_2m_max.length >= 5 &&
-      data.daily.temperature_2m_min.length >= 5 &&
-      data.daily.weather_code.length >= 5 &&
-      data.daily.time.every((time) => typeof time === "string") &&
-      data.daily.temperature_2m_max.slice(0, 5).every(isNumber) &&
-      data.daily.temperature_2m_min.slice(0, 5).every(isNumber) &&
-      data.daily.weather_code.slice(0, 5).every(isNumber),
-  );
+  if (
+    !hourlyFields.every(Array.isArray) ||
+    !hourlyFields.every((field) => field.length === hourly.time.length)
+  ) {
+    return false;
+  }
 
-  if (!hasValidData) return false;
+  if (
+    !hourly.time.every((time) => typeof time === "string") ||
+    !hourly.temperature_2m.every(isNumber) ||
+    !hourly.weather_code.every(isNumber) ||
+    !hourly.visibility.every((value) => value === null || isNumber(value))
+  ) {
+    return false;
+  }
 
-  const nextHourIndex = data.hourly.time.findIndex(
-    (time) => time > data.current.time,
-  );
-  if (nextHourIndex === -1) return false;
-  const startIndex = Math.max(0, nextHourIndex - 1);
-  const requiredLength = startIndex + 24;
+  const nextHour = hourly.time.findIndex((time) => time > data.current.time);
+
+  if (nextHour === -1 || hourly.time.length < Math.max(0, nextHour - 1) + 24) {
+    return false;
+  }
+
+  const daily = data.daily;
+  const dailyFields = [
+    daily.time,
+    daily.temperature_2m_max,
+    daily.temperature_2m_min,
+    daily.weather_code,
+  ];
+
+  if (
+    !dailyFields.every(Array.isArray) ||
+    !dailyFields.every((field) => field.length >= 5)
+  ) {
+    return false;
+  }
+
   return (
-    data.hourly.time.length >= requiredLength &&
-    data.hourly.temperature_2m.length >= requiredLength &&
-    data.hourly.weather_code.length >= requiredLength &&
-    data.hourly.visibility.length >= requiredLength
+    dailyFields.every((field) => field.length === daily.time.length) &&
+    daily.time.every((time) => typeof time === "string") &&
+    daily.temperature_2m_max.every(isNumber) &&
+    daily.temperature_2m_min.every(isNumber) &&
+    daily.weather_code.every(isNumber)
   );
 }
 
-function isValidCity(city) {
-  return Boolean(
-    city &&
-      typeof city.name === "string" &&
-      city.name.trim() &&
-      Number.isFinite(city.latitude) &&
-      city.latitude >= -90 &&
-      city.latitude <= 90 &&
-      Number.isFinite(city.longitude) &&
-      city.longitude >= -180 &&
-      city.longitude <= 180,
+// Search for cities by name.
+export async function searchCities(name, { signal } = {}) {
+  const query = name.trim();
+
+  if (!query) {
+    throw new Error("Please enter a city name.");
+  }
+
+  if (signal?.aborted) {
+    throw new DOMException("Request cancelled.", "AbortError");
+  }
+
+  const cacheKey = `weather-city:${query.toLowerCase()}`;
+  const cached = getCache(cacheKey);
+
+  if (cached) return cached;
+
+  const params = new URLSearchParams({
+    name: query,
+    count: "10",
+    language: "en",
+    format: "json",
+  });
+
+  const data = await fetchJSON(
+    `https://geocoding-api.open-meteo.com/v1/search?${params}`,
+    signal,
   );
-}
 
-export async function searchCities(city, { signal } = {}) {
-  const query = city.trim();
-  if (!query) throw new Error("Please enter a city name.");
-
-  const cacheKey = `weather-city-search:${query.toLowerCase()}`;
-  const cached = getCached(cacheKey);
-  const cachedCities = Array.isArray(cached) ? cached.filter(isValidCity) : [];
-  if (cachedCities.length) return cachedCities;
-
-  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=10&language=en&format=json`;
-  const data = await fetchJSON(url, signal);
-
-  const results = Array.isArray(data?.results)
+  const cities = Array.isArray(data.results)
     ? data.results.filter(isValidCity)
     : [];
-  if (!results.length) {
+
+  if (!cities.length) {
     throw new Error("City not found. Check the spelling and try again.");
   }
 
-  saveCache(cacheKey, results);
-  return results;
+  setCache(cacheKey, cities);
+
+  return cities;
 }
 
+// Get current weather, hourly forecast and five-day forecast.
 export async function fetchWeather(latitude, longitude, { signal } = {}) {
-  const numericLatitude = Number(latitude);
-  const numericLongitude = Number(longitude);
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+
   if (
-    !Number.isFinite(numericLatitude) ||
-    numericLatitude < -90 ||
-    numericLatitude > 90 ||
-    !Number.isFinite(numericLongitude) ||
-    numericLongitude < -180 ||
-    numericLongitude > 180
+    !Number.isFinite(lat) ||
+    lat < -90 ||
+    lat > 90 ||
+    !Number.isFinite(lon) ||
+    lon < -180 ||
+    lon > 180
   ) {
-    throw new Error("The selected city has invalid coordinates. Please search again.");
+    throw new Error("Invalid city coordinates.");
   }
 
-  const lat = numericLatitude.toFixed(4);
-  const lon = numericLongitude.toFixed(4);
-  const cacheKey = `weather-data:${lat}:${lon}`;
-  const cached = getCached(cacheKey);
-  if (isCompleteWeatherData(cached)) return cached;
+  if (signal?.aborted) {
+    throw new DOMException("Request cancelled.", "AbortError");
+  }
+
+  const cacheKey = `weather:${lat.toFixed(4)}:${lon.toFixed(4)}`;
+  const cached = getCache(cacheKey);
+
+  if (isValidWeather(cached)) {
+    return cached;
+  }
 
   const params = new URLSearchParams({
     latitude: lat,
     longitude: lon,
+
     current:
       "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,surface_pressure",
+
     hourly: "temperature_2m,weather_code,visibility",
+
     daily: "temperature_2m_max,temperature_2m_min,weather_code",
+
     forecast_days: "5",
     timezone: "auto",
   });
@@ -205,10 +275,11 @@ export async function fetchWeather(latitude, longitude, { signal } = {}) {
     signal,
   );
 
-  if (!isCompleteWeatherData(data)) {
-    throw new Error("Weather data is incomplete. Please try again.");
+  if (!isValidWeather(data)) {
+    throw new Error("The weather service returned incomplete data.");
   }
 
-  saveCache(cacheKey, data);
+  setCache(cacheKey, data);
+
   return data;
 }
