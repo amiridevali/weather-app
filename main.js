@@ -97,7 +97,11 @@ function getWeatherInfo(code) {
 
 // Change an icon without removing its Font Awesome base classes.
 function updateIcon(element, icon) {
-  const oldIcons = element.className.match(/\bfa-[a-z0-9-]+\b/g) || [];
+  const oldIcons = [...element.classList].filter(
+    (className) =>
+      className.startsWith("fa-") &&
+      !["fa-solid", "fa-regular", "fa-brands"].includes(className),
+  );
 
   element.classList.remove(...oldIcons);
   element.classList.add(icon);
